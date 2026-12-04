@@ -15,12 +15,13 @@ Deno.serve(async (req) => {
     new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
   try {
-    const { code, subtotal } = await req.json();
+    const { code, subtotal, phone, email } = await req.json();
     const sb = createClient(
       Deno.env.get("SUPABASE_URL") ?? "",
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""
     );
-    const result = await resolveDiscount(sb, code, Math.max(0, Number(subtotal) || 0));
+    // Telèfon i correu només serveixen per als codis d'una sola vegada per client.
+    const result = await resolveDiscount(sb, code, Math.max(0, Number(subtotal) || 0), { customer: { phone, email } });
     if (!result.ok) return json({ valid: false, error: result.error });
     return json({ valid: true, code: result.code, kind: result.kind, value: result.value, amount: result.amount });
   } catch (err) {

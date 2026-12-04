@@ -250,7 +250,7 @@ Deno.serve(async (req) => {
     // es rebutja la comanda en lloc de cobrar-li més del que veia a pantalla.
     let discount: { code: string; amount: number } | null = null;
     if (discountCode) {
-      const d = await resolveDiscount(sb, discountCode, subtotal);
+      const d = await resolveDiscount(sb, discountCode, subtotal, { customer: { phone, email }, requireCustomer: true });
       if (!d.ok) {
         return new Response(JSON.stringify({ error: d.error, discountInvalid: true }), {
           status: 409,
