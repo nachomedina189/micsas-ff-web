@@ -1681,6 +1681,14 @@
       if (box) { box.classList.toggle('hidden', !applied); box.classList.toggle('flex', applied); }
       refreshTotals();
     }
+    // Telèfon i correu que el client ja ha omplert: serveixen per als codis d'una
+    // sola vegada per client (el servidor ho torna a comprovar en pagar).
+    function _discountCustomer() {
+      const g = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+      if (cfClientComplete) return { phone: cfClientPhone || '', email: cfClientEmail || '' };
+      const ph = stripPhonePrefix(g('cf-phone'));
+      return { phone: ph ? '+34 ' + ph : '', email: g('cf-email') };
+    }
     async function applyDiscountCode() {
       const input = document.getElementById('cf-discount-input');
       const btn = document.getElementById('cf-discount-apply');
@@ -1692,7 +1700,7 @@
         const res = await fetch(CHECK_DISCOUNT_FN_URL, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_ANON_KEY, 'Authorization': `Bearer ${SUPABASE_ANON_KEY}` },
-          body: JSON.stringify({ code, subtotal: subtotal() }),
+          body: JSON.stringify({ code, subtotal: subtotal(), ..._discountCustomer() }),
         });
         const json = await res.json().catch(() => ({}));
         if (!json.valid) { showDiscountErr(json.error || 'Aquest codi de descompte no és vàlid.'); return; }
