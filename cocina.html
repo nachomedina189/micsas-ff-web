@@ -199,6 +199,14 @@
 
     <!-- ════ MASSES I CARTA: dues línies compactes que es despleguen ════ -->
     <div id="tools-strip" class="px-4 md:px-6 pt-4 flex flex-wrap gap-3">
+      <!-- Propines per als repartidors: la meitat de les del pase (la resta, a l'informe del pase) -->
+      <section id="tips-panel" class="flex-1 min-w-[17rem] bg-kcard border border-kline rounded-2xl px-4 py-3">
+        <span class="block text-xs font-bold uppercase tracking-widest text-kmute">Propines repartidors <span id="tips-day" class="normal-case tracking-normal"></span></span>
+        <span class="flex items-baseline gap-2 mt-0.5">
+          <b id="tips-total" class="text-2xl font-black tabular-nums leading-none">0,00 €</b>
+          <span id="tips-note" class="text-sm text-kmute"></span>
+        </span>
+      </section>
       <section id="doughs-panel" class="flex-1 min-w-[17rem] bg-kcard border border-kline rounded-2xl">
         <button type="button" id="doughs-toggle" onclick="toggleDoughsPanel()" aria-expanded="false" aria-controls="doughs-body"
           class="w-full flex items-center gap-4 px-4 py-3 text-left">
@@ -1506,6 +1514,22 @@
     }
     let _paintedOnce = false;
 
+    // Els repartidors s'enduen la meitat de cada propina del pase; les propines
+    // reals només surten a l'informe del pase.
+    const DRIVER_TIP_SHARE = 0.5;
+    function renderTipsCounter() {
+      const day = menuPaseDate();
+      const tipped = ordersCache.filter(o => o.delivery_date === day && o.status !== 'cancelled'
+        && isPaymentConfirmed(o) && (Number(o.tip_amount) || 0) > 0);
+      const total = tipped.reduce((s, o) => s + (Number(o.tip_amount) || 0), 0) * DRIVER_TIP_SHARE;
+      const d = new Date(day + 'T00:00:00');
+      document.getElementById('tips-day').textContent = `· ${DAY_SHORT[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1}`;
+      document.getElementById('tips-total').textContent = fmt(Math.round(total * 100) / 100);
+      document.getElementById('tips-note').textContent = tipped.length
+        ? `de ${tipped.length} ${tipped.length === 1 ? 'comanda' : 'comandes'}`
+        : 'encara cap propina';
+    }
+
     function renderOrders() {
       const before = flipSnapshot();
       const scoped = ordersCache.filter(inDateScope);
@@ -1537,6 +1561,7 @@
       document.getElementById('col-out-for-delivery').innerHTML = renderColumn(out, 'out_for_delivery', 'repartiment');
       document.getElementById('col-delivered').innerHTML = renderColumn(delivered, 'delivered', 'repartiment');
       _routeGroups = { ready: ready.map(e => e.group), out: out.map(e => e.group) };
+      renderTipsCounter();
       renderRoutePanels();
       updateTimers();
       flipPlay(before, !_paintedOnce);
@@ -1686,7 +1711,7 @@
         </li>`).join('');
       return `<ul class="space-y-1">${pizzas}${pans}${drinks}</ul>`;
     }
-    // Descompte, forma i estat de pagament, propina i total de la comanda.
+    // Descompte, forma i estat de pagament i total de la comanda (la propina no: va al comptador).
     function moneyHtml(o) {
       const unpaid = o.payment_method !== 'cash' && o.payment_status !== 'paid';
       const how = o.payment_method === 'cash' ? 'Efectiu al repartidor' : (o.payment_status === 'paid' ? 'Pagat online' : '⚠ Verificant pagament…');
@@ -1694,7 +1719,7 @@
         <div class="pt-2 border-t border-tline space-y-1 text-sm">
           ${Number(o.discount_amount) > 0 ? `<div class="flex justify-between gap-2 text-tgreen"><span>Descompte ${escapeHtml(o.discount_code || '')}</span><span class="tabular-nums">−${fmt(o.discount_amount)}</span></div>` : ''}
           <div class="flex items-center justify-between gap-2">
-            <span class="${unpaid ? 'text-tred font-bold' : 'text-tmute'}">${how}${Number(o.tip_amount) > 0 ? ` · Propina ${fmt(o.tip_amount)}` : ''}</span>
+            <span class="${unpaid ? 'text-tred font-bold' : 'text-tmute'}">${how}</span>
             <span class="font-black text-base tabular-nums">${fmt(o.total)}</span>
           </div>
         </div>`;
@@ -1821,7 +1846,6 @@
       const cash = group.filter(o => o.payment_method === 'cash');
       const cashTotal = cash.reduce((s, o) => s + (Number(o.total) || 0), 0);
       const paidTotal = group.filter(o => o.payment_method !== 'cash').reduce((s, o) => s + (Number(o.total) || 0), 0);
-      const tip = group.reduce((s, o) => s + (Number(o.tip_amount) || 0), 0);
       // Pizza ara + panettones el dia d'entrega de panettones, en efectiu: es
       // cobra tot ara (el dia de panettones ja no es cobra res).
       const panCashLater = cash.some(o => o.panettone_delivery === 'panettone_day' && (o.order_items || []).some(isPanettoneItem));
@@ -1832,8 +1856,7 @@
             <span class="text-2xl font-black tabular-nums">${fmt(cashTotal)}</span>
           </div>
           ${panCashLater ? `<p class="text-xs font-semibold text-tamber">Inclou els panettones del dia d'entrega de panettones: es cobren ara.</p>` : ''}` : ''}
-        ${paidTotal > 0 ? `<p class="text-sm font-semibold text-tgreen">✓ Pagat online · ${fmt(paidTotal)}</p>` : ''}
-        ${tip > 0 ? `<p class="text-xs text-tmute">Inclou propina de ${fmt(tip)}</p>` : ''}`;
+        ${paidTotal > 0 ? `<p class="text-sm font-semibold text-tgreen">✓ Pagat online · ${fmt(paidTotal)}</p>` : ''}`;
       const nav = stage === 'ready' || stage === 'out_for_delivery' ? `
         <div class="grid grid-cols-2 gap-2">
           <a href="${escapeHtml(buildMapsUrl(addressDestination(first)))}" target="_blank" rel="noopener" class="ticket-btn h-11">🗺️ Maps</a>
