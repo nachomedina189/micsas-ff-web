@@ -282,12 +282,24 @@ Deno.serve(async (req) => {
       return slots;
     })();
 
-    // Només s'accepten comandes amb data d'entrega en divendres (5) o diumenge (0).
+    // Només s'accepten comandes per a un dia de pase: divendres o diumenge, o
+    // un dia que cuina hagi obert (i no un que hagi tancat) — is_service_day.
     // Es rebutja també si falta deliveryDate: no s'accepta cap comanda sense
     // dia d'entrega vàlid (evita saltar-se la validació enviant-lo buit).
-    const deliveryDay = deliveryDate ? new Date(`${deliveryDate}T00:00:00`).getDay() : NaN;
-    if (!panettoneDayOnly && deliveryDay !== 5 && deliveryDay !== 0) {
-      return new Response(JSON.stringify({ error: "Només s'accepten comandes per divendres i diumenge." }), {
+    let isServiceDay = false;
+    if (!panettoneDayOnly && deliveryDate && /^\d{4}-\d{2}-\d{2}$/.test(deliveryDate)) {
+      const { data: svc, error: svcErr } = await sb.rpc("is_service_day", { p_date: deliveryDate });
+      if (svcErr) {
+        // Si la consulta falla, es manté la regla de sempre (divendres/diumenge).
+        console.error("is_service_day", svcErr);
+        const dow = new Date(`${deliveryDate}T00:00:00`).getDay();
+        isServiceDay = dow === 5 || dow === 0;
+      } else {
+        isServiceDay = svc === true;
+      }
+    }
+    if (!panettoneDayOnly && !isServiceDay) {
+      return new Response(JSON.stringify({ error: "Aquest dia no fem pizzes. Tria un altre dia." }), {
         status: 400,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });

@@ -1,20 +1,21 @@
 // Botó "Demana ja!" que canvia segons l'hora (carta.html i menu.html).
 //  · Dv/Dg abans de les 20:00 → "Demana per a avui"
 //  · Dv/Dg de 20:00 a 22:15   → "Demana ja!"
-//  · Tancat o esgotat avui    → "Reserva per divendres/diumenge"
+//  · Tancat o esgotat avui    → "Reserva per <proper dia de pase>"
+// Els dies de pase els diu dies-pase.js (divendres/diumenge + els que obri cuina).
 // L'estat de pizzes el dona pizza-counter.js (event "micsas:pizza-status").
 (function () {
   var TXT = {
-    ca: { now: 'Demana ja! →', today: 'Demana per a avui →', reserve: 'Reserva per {d} →', days: { 5: 'divendres', 0: 'diumenge' } },
-    es: { now: '¡Pide ya! →', today: 'Pide para hoy →', reserve: 'Reserva para el {d} →', days: { 5: 'viernes', 0: 'domingo' } },
+    ca: { now: 'Demana ja! →', today: 'Demana per a avui →', reserve: 'Reserva per {d} →', days: ['diumenge', 'dilluns', 'dimarts', 'dimecres', 'dijous', 'divendres', 'dissabte'] },
+    es: { now: '¡Pide ya! →', today: 'Pide para hoy →', reserve: 'Reserva para el {d} →', days: ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'] },
   };
   var OPEN = 20 * 60, CUTOFF = 22 * 60 + 15;   // mateix tall que pizza-counter.js
   var soldOutDate = null;                       // 'AAAA-MM-DD' esgotat
   function iso(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
-  function isService(d) { return d.getDay() === 5 || d.getDay() === 0; }
+  function isService(d) { return window.MicsasDies ? window.MicsasDies.isService(d) : (d.getDay() === 5 || d.getDay() === 0); }
   function nextServiceAfterToday() {
     var d = new Date(); d.setDate(d.getDate() + 1);
-    while (!isService(d)) d.setDate(d.getDate() + 1);
+    for (var i = 0; i < 60 && !isService(d); i++) d.setDate(d.getDate() + 1);
     return d;
   }
   function label() {
@@ -40,6 +41,10 @@
     soldOutDate = st && st.status === 'soldout' ? e.detail.date : null;
     paint();
   });
+  document.addEventListener('micsas:dies-pase', paint);
+  // i18n.js posa el text fix ("Demana ja!") en DOMContentLoaded; aquest
+  // listener va després (aquest script es carrega després d'i18n.js).
+  document.addEventListener('DOMContentLoaded', paint);
   paint();
   setInterval(paint, 60000);
 })();

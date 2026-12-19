@@ -134,6 +134,7 @@
   </style>
   <link rel="stylesheet" href="pizza-badge.css">
   <link rel="stylesheet" href="sold-out-stamp.css">
+  <script src="dies-pase.js"></script>
   <script src="pizza-badge.js"></script>
   <script src="perfil.js"></script>
   <script src="sold-out-stamp.js"></script>
@@ -325,14 +326,18 @@
     // l'adreça; el dia el decidim nosaltres i no hi ha franja horària.
     const PP_PANETTONE_DAY = new URLSearchParams(location.search).get('entrega') === 'panettones';
     function todayISO() { return new Date().toISOString().split('T')[0]; }
-    // Només s'accepten comandes per divendres (5) i diumenge (0).
+    // Només s'accepten comandes per a dies de pase: divendres i diumenge, més
+    // els dies que cuina obri (o menys els que tanqui) des de cocina.html.
+    // Ho diu dies-pase.js; place-order ho torna a comprovar (is_service_day).
     function isValidOrderDay(dateStr) {
+      if (window.MicsasDies) return window.MicsasDies.isService(dateStr);
       const day = new Date(`${dateStr}T00:00:00`).getDay();
       return day === 5 || day === 0;
     }
     function nextValidDate(fromDateStr) {
       const d = new Date(`${fromDateStr}T00:00:00`);
-      do { d.setDate(d.getDate() + 1); } while (!(d.getDay() === 5 || d.getDay() === 0));
+      let i = 0;
+      do { d.setDate(d.getDate() + 1); } while (!isValidOrderDay(localISO(d)) && ++i < 120);
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     }
     // Data local (no UTC) en format YYYY-MM-DD — toISOString() pot fer
@@ -340,11 +345,11 @@
     function localISO(d) {
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     }
-    const PP_DAY_SHORT = { 5: 'Div', 0: 'Diu' };
+    const PP_DAY_SHORT = ['Diu', 'Dl', 'Dt', 'Dc', 'Dj', 'Div', 'Ds'];
     const PP_MONTH_SHORT = ['Gen', 'Feb', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Oct', 'Nov', 'Des'];
     // Mostra els botons de dia vàlid (dins la finestra que ja fèiem servir
     // per al min/max del <input type="date"> — d'aquí a demà fins a 13
-    // dies vista). Com que només s'accepten divendres i diumenge, la
+    // dies vista). Com que només s'accepten els dies de pase, la
     // llista mai té més de 3-4 dates.
     function renderDatePills() {
       const box = document.getElementById('pp-date-pills');
@@ -354,7 +359,7 @@
       const cursor = new Date(tomorrow);
       const dates = [];
       while (cursor <= maxDate) {
-        if (cursor.getDay() === 5 || cursor.getDay() === 0) {
+        if (isValidOrderDay(localISO(cursor))) {
           dates.push({ iso: localISO(cursor), day: cursor.getDate(), month: cursor.getMonth(), dow: cursor.getDay() });
         }
         cursor.setDate(cursor.getDate() + 1);
@@ -538,12 +543,14 @@
       if (e.target !== btn && !btn.contains(e.target) && !box.contains(e.target)) box.classList.add('hidden');
     });
 
+    let ppDayChoice = 'today';
     function selectDeliveryDay(which) {
+      ppDayChoice = which;
       const todayBtn  = document.getElementById('pp-day-today');
       const otherBtn  = document.getElementById('pp-day-other');
       const pillsBox  = document.getElementById('pp-date-pills');
       todayBtn.classList.toggle('hidden', !isValidOrderDay(todayISO()));
-      // "Avui" no és seleccionable si avui no és divendres ni diumenge.
+      // "Avui" no és seleccionable si avui no és dia de pase.
       const isToday = which === 'today' && isValidOrderDay(todayISO());
       todayBtn.classList.toggle('border-[#E23F2E]', isToday);
       todayBtn.classList.toggle('bg-[#E23F2E]/10', isToday);
@@ -570,11 +577,22 @@
       validateForm();
     }
 
+    // Quan arriben (o canvien) els dies de pase obert per cuina: si encara no
+    // s'ha triat hora (o el dia triat ja no és vàlid) es torna a pintar.
+    document.addEventListener('micsas:dies-pase', () => {
+      if (PP_PANETTONE_DAY) return;
+      if (!ppSelectedTime || !isValidOrderDay(ppDeliveryDate)) selectDeliveryDay(ppDayChoice);
+      else {
+        document.getElementById('pp-day-today').classList.toggle('hidden', !isValidOrderDay(todayISO()));
+        if (!document.getElementById('pp-date-pills').classList.contains('hidden')) renderDatePills();
+      }
+    });
+
     function onDeliveryDateChange(val) {
       if (!val) return;
       if (!isValidOrderDay(val)) {
         val = nextValidDate(val);
-        alert('Només fem comandes per divendres i diumenge. T\'hem seleccionat el proper dia disponible.');
+        alert('Aquest dia no fem pizzes. T\'hem seleccionat el proper dia disponible.');
       }
       ppDeliveryDate = val;
       ppSelectedTime = null;
@@ -711,7 +729,7 @@
       if (!ppSelectedTime || !ppAddressValid || _ppDailySoldOut) return;
       if (ppNeedsNumber && !_ppStreetNumber()) return;
       if (!isValidOrderDay(ppDeliveryDate)) {
-        alert('Només fem comandes per divendres i diumenge. Tria un altre dia.');
+        alert('Aquest dia no fem pizzes. Tria un altre dia.');
         selectDeliveryDay('other');
         return;
       }

@@ -29,13 +29,14 @@
   if (!cards.length) return;
 
   function iso(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
-  // Proper divendres o diumenge; avui compta només abans de l'última franja
-  // (mateix criteri que el comptador de pizzes de menu.html).
+  // Proper dia de pase (dies-pase.js); avui compta només abans de l'última
+  // franja (mateix criteri que el comptador de pizzes de menu.html).
+  function isService(d) { return window.MicsasDies ? window.MicsasDies.isService(d) : (d.getDay() === 5 || d.getDay() === 0); }
   function nextServiceDate() {
     var d = new Date();
     if (d.getHours() * 60 + d.getMinutes() >= 22 * 60 + 15) d.setDate(d.getDate() + 1);
-    for (var i = 0; i < 7; i++) {
-      if (d.getDay() === 5 || d.getDay() === 0) return d;
+    for (var i = 0; i < 60; i++) {
+      if (isService(d)) return d;
       d.setDate(d.getDate() + 1);
     }
     return d;
@@ -72,7 +73,11 @@
     var d = nextServiceDate();
     window.fetchMenuOff(iso(d)).then(function (off) { apply(off, d); });
   }
-  load();
+  // Primer s'espera a saber els dies de pase (dies-pase.js); quan arriben,
+  // l'event "micsas:dies-pase" fa la càrrega.
+  document.addEventListener('micsas:dies-pase', load);
+  if (window.MicsasDies && !window.MicsasDies.loaded) window.MicsasDies.ready.then(function () { if (!window.MicsasDies.loaded) load(); });
+  else load();
   setInterval(load, 30000);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) load(); });
 })();
