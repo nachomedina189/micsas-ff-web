@@ -188,6 +188,7 @@
   <link rel="stylesheet" href="pizza-badge.css">
   <script src="pizza-badge.js"></script>
   <script src="perfil.js"></script>
+  <script src="dies-pase.js"></script>
   <script src="carta-del-dia.js"></script>
   <script src="panettones.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/lenis@1.3.27/dist/lenis.min.js" integrity="sha384-R18XzqnxvVLEF+BYfhpmDx30v7eP83fAckyfoRzK7/Uf6nGqufcmsk0eAKo7S3RU" crossorigin="anonymous" defer></script>
@@ -1234,14 +1235,18 @@
     let cfClientComplete = false;
     let cfClientName = '', cfClientSurname = '', cfClientPhone = '', cfClientEmail = '';
     function todayISO() { return new Date().toISOString().split('T')[0]; }
-    // Només s'accepten comandes per divendres (5) i diumenge (0).
+    // Només s'accepten comandes per a dies de pase: divendres i diumenge, més
+    // els dies que cuina obri (o menys els que tanqui) des de cocina.html.
+    // Ho diu dies-pase.js; place-order ho torna a comprovar (is_service_day).
     function isValidOrderDay(dateStr) {
+      if (window.MicsasDies) return window.MicsasDies.isService(dateStr);
       const day = new Date(`${dateStr}T00:00:00`).getDay();
       return day === 5 || day === 0;
     }
     function nextValidDate(fromDateStr) {
       const d = new Date(`${fromDateStr}T00:00:00`);
-      do { d.setDate(d.getDate() + 1); } while (!(d.getDay() === 5 || d.getDay() === 0));
+      let i = 0;
+      do { d.setDate(d.getDate() + 1); } while (!isValidOrderDay(localISO(d)) && ++i < 120);
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     }
     // Data local (no UTC) en format YYYY-MM-DD — toISOString() pot fer
@@ -1249,10 +1254,10 @@
     function localISO(d) {
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     }
-    const CF_DAY_SHORT = { 5: 'Div', 0: 'Diu' };
+    const CF_DAY_SHORT = ['Diu', 'Dl', 'Dt', 'Dc', 'Dj', 'Div', 'Ds'];
     const CF_MONTH_SHORT = ['Gen', 'Feb', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Oct', 'Nov', 'Des'];
     // Mostra els botons de dia vàlid (d'aquí a demà fins a 13 dies vista).
-    // Com que només s'accepten divendres i diumenge, la llista mai té més
+    // Com que només s'accepten els dies de pase, la llista mai té més
     // de 3-4 dates.
     function renderDatePills() {
       const box = document.getElementById('cf-date-pills');
@@ -1262,7 +1267,7 @@
       const cursor = new Date(tomorrow);
       const dates = [];
       while (cursor <= maxDate) {
-        if (cursor.getDay() === 5 || cursor.getDay() === 0) {
+        if (isValidOrderDay(localISO(cursor))) {
           dates.push({ iso: localISO(cursor), day: cursor.getDate(), month: cursor.getMonth(), dow: cursor.getDay() });
         }
         cursor.setDate(cursor.getDate() + 1);
@@ -1313,12 +1318,14 @@
       if (todayBtn) todayBtn.classList.toggle('hidden', !isValidOrderDay(todayISO()));
     }
 
+    let cfDayChoice = 'today';
     function selectDeliveryDay(which) {
+      cfDayChoice = which;
       const todayBtn  = document.getElementById('cf-day-today');
       const otherBtn  = document.getElementById('cf-day-other');
       const pillsBox  = document.getElementById('cf-date-pills');
       updateDayAvailability();
-      // "Avui" no és seleccionable si avui no és divendres ni diumenge.
+      // "Avui" no és seleccionable si avui no és dia de pase.
       const isToday = which === 'today' && isValidOrderDay(todayISO());
       todayBtn.classList.toggle('border-[#E23F2E]', isToday);
       todayBtn.classList.toggle('bg-[#E23F2E]/10', isToday);
@@ -1343,11 +1350,20 @@
       }
     }
 
+    // Quan arriben (o canvien) els dies de pase obert per cuina: si encara
+    // s'està triant el dia, es torna a pintar amb els dies bons.
+    document.addEventListener('micsas:dies-pase', () => {
+      updateDayAvailability();
+      const step = document.getElementById('cf-time-step');
+      if (step && !step.classList.contains('hidden') && !cfSelectedTime) selectDeliveryDay(cfDayChoice);
+      else if (!document.getElementById('cf-date-pills')?.classList.contains('hidden')) renderDatePills();
+    });
+
     function onDeliveryDateChange(val) {
       if (!val) return;
       if (!isValidOrderDay(val)) {
         val = nextValidDate(val);
-        showCfToast('Només fem comandes per divendres i diumenge. T\'hem seleccionat el proper dia disponible.');
+        showCfToast('Aquest dia no fem pizzes. T\'hem seleccionat el proper dia disponible.');
       }
       cfDeliveryDate = val;
       renderDatePills();
@@ -1867,7 +1883,9 @@
       if (title) title.textContent = cartOnlyPan() ? 'Quan vols rebre el panettone?' : 'Quan vols rebre la pizza?';
     }
 
+    let _checkoutOpened = false;
     function openCheckout() {
+      _checkoutOpened = true;
       closeCartDrawer();
       // Sync total display before opening
       document.getElementById('cf-subtotal-display').textContent = fmtComma(subtotal());
@@ -2336,7 +2354,7 @@
 
       if (!panDay && !isValidOrderDay(cfDeliveryDate)) {
         cfSelectedTime = null;
-        document.getElementById('cf-global-err').textContent = 'Només fem comandes per divendres i diumenge. Tria un altre dia.';
+        document.getElementById('cf-global-err').textContent = 'Aquest dia no fem pizzes. Tria un altre dia.';
         document.getElementById('cf-global-err').classList.remove('hidden');
         document.getElementById('cf-scroll').classList.add('hidden');
         document.getElementById('cf-time-step').classList.remove('hidden');
@@ -3050,6 +3068,11 @@
     }
 
     refreshMenuAvailability(initialMenuDate());
+    // Si els dies de pase arriben després (p. ex. un dissabte obert per cuina),
+    // la carta passa a mirar el dia bo mentre encara no s'ha obert el checkout.
+    document.addEventListener('micsas:dies-pase', () => {
+      if (!_checkoutOpened && initialMenuDate() !== _menuOffDate) refreshMenuAvailability(initialMenuDate());
+    });
     setInterval(() => refreshMenuAvailability(), 30000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshMenuAvailability(); });
 

@@ -21,6 +21,7 @@
     });
   </script>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="dies-pase.js"></script>
   <script>
     // Paleta del tauler: fosc i sobri, el color només per a l'estat.
     tailwind.config = { theme: { extend: { colors: {
@@ -207,6 +208,31 @@
           <span id="tips-note" class="text-sm text-kmute"></span>
         </span>
       </section>
+      <!-- Dies de pase: per defecte divendres i diumenge; aquí s'obre un dia
+           especial (p. ex. un dissabte) o se'n tanca un. La web i place-order
+           ho fan servir al moment (taula service_day_overrides). -->
+      <section id="days-panel" class="flex-1 min-w-[17rem] bg-kcard border border-kline rounded-2xl">
+        <button type="button" id="days-toggle" onclick="toggleDaysPanel()" aria-expanded="false" aria-controls="days-body"
+          class="w-full flex items-center gap-4 px-4 py-3 text-left">
+          <span class="min-w-0 flex-1">
+            <span class="block text-xs font-bold uppercase tracking-widest text-kmute">Dies de pase</span>
+            <span id="days-summary" class="block text-sm font-semibold mt-1">Carregant…</span>
+          </span>
+          <span id="days-chev" class="chev">Editar</span>
+        </button>
+        <div id="days-body" class="hidden px-4 pb-4 space-y-3">
+          <p class="text-xs text-kmute leading-relaxed">
+            Toca un dia per <b class="text-kfg">obrir-lo</b> (la web hi deixa fer comandes) o <b class="text-kfg">tancar-lo</b>.
+            Per defecte obrim <b class="text-kfg">divendres i diumenge</b>; els dies canviats surten marcats.
+          </p>
+          <div class="grid grid-cols-7 gap-1.5 text-center text-[11px] font-bold uppercase tracking-wide text-kmute">
+            <span>Dl</span><span>Dt</span><span>Dc</span><span>Dj</span><span>Div</span><span>Ds</span><span>Diu</span>
+          </div>
+          <div id="days-grid" class="grid grid-cols-7 gap-1.5"></div>
+          <p id="days-status" class="text-xs font-bold h-4 text-kmute" aria-live="polite"></p>
+        </div>
+      </section>
+
       <section id="doughs-panel" class="flex-1 min-w-[17rem] bg-kcard border border-kline rounded-2xl">
         <button type="button" id="doughs-toggle" onclick="toggleDoughsPanel()" aria-expanded="false" aria-controls="doughs-body"
           class="w-full flex items-center gap-4 px-4 py-3 text-left">
@@ -563,6 +589,7 @@
         _dataFeedStarted = true;
         setDateScope('today');
         loadOrders();
+        renderDaysPanel();
         loadDoughs();
         loadMenuBlocks();
         refreshPaseButton();
@@ -888,7 +915,7 @@
     // ── Masses del dia ──
     // El nombre de masses és el nombre de pizzes que es poden vendre aquell
     // dia (la web ho bloqueja quan s'acaben). Es posa per data d'entrega,
-    // perquè la web accepta comandes anticipades de divendres i diumenge.
+    // perquè la web accepta comandes anticipades per als dies de pase.
     // Si no es posa res, la web fa servir 40 per defecte.
     let doughsDate = null;
     let doughsState = null;
@@ -905,8 +932,8 @@
     function doughsServiceDates() {
       const out = [];
       const d = new Date(businessDateISO() + 'T00:00:00');
-      for (let i = 0; i < 14 && out.length < 4; i++) {
-        if (d.getDay() === 5 || d.getDay() === 0) out.push(localDateStr(d));
+      for (let i = 0; i < 28 && out.length < 4; i++) {
+        if (isServiceDay(localDateStr(d))) out.push(localDateStr(d));
         d.setDate(d.getDate() + 1);
       }
       return out;
@@ -971,7 +998,9 @@
     }
 
     async function loadDoughs() {
-      if (!doughsDate) doughsDate = doughsServiceDates()[0];
+      // Si el dia triat ja no és de pase (cuina l'ha tancat) o encara no se
+      // n'ha triat cap, es passa al proper dia de pase.
+      if (!doughsDate || !doughsServiceDates().includes(doughsDate)) doughsDate = doughsServiceDates()[0];
       renderDoughsDates();
       const { data, error } = await supabase.rpc('get_daily_availability', { p_delivery_date: doughsDate });
       if (error) { console.error(error); return; }
@@ -986,6 +1015,122 @@
       loadDoughs();
     }
     window.selectDoughsDate = selectDoughsDate;
+
+    // ── Dies de pase ──
+    // Regla: divendres i diumenge, més les excepcions de service_day_overrides
+    // (dies-pase.js les porta). set_service_day desa el canvi; si el dia torna
+    // a ser com per defecte, l'excepció s'esborra sola.
+    function isServiceDay(iso) {
+      if (window.MicsasDies) return window.MicsasDies.isService(iso);
+      const dow = new Date(iso + 'T00:00:00').getDay();
+      return dow === 5 || dow === 0;
+    }
+    const DAYS_PANEL_KEY = 'micsas_days_panel_open';
+    const daysSaving = new Set();
+    const DAY_NAME = ['diumenge', 'dilluns', 'dimarts', 'dimecres', 'dijous', 'divendres', 'dissabte'];
+    const DAY_ABBR = ['Diu', 'Dl', 'Dt', 'Dc', 'Dj', 'Div', 'Ds'];
+
+    function applyDaysPanelOpen(open) {
+      document.getElementById('days-body').classList.toggle('hidden', !open);
+      document.getElementById('days-panel').classList.toggle('basis-full', open);
+      document.getElementById('days-toggle').setAttribute('aria-expanded', String(open));
+      document.getElementById('days-chev').textContent = open ? 'Amagar' : 'Editar';
+    }
+    function toggleDaysPanel() {
+      const open = document.getElementById('days-body').classList.contains('hidden');
+      applyDaysPanelOpen(open);
+      try { localStorage.setItem(DAYS_PANEL_KEY, open ? '1' : '0'); } catch (_) {}
+    }
+    window.toggleDaysPanel = toggleDaysPanel;
+    try { applyDaysPanelOpen(localStorage.getItem(DAYS_PANEL_KEY) === '1'); } catch (_) {}
+
+    function setDaysStatus(text, color) {
+      const el = document.getElementById('days-status');
+      el.textContent = text || '';
+      el.style.color = color || '';
+    }
+
+    function renderDaysPanel() {
+      const today = businessDateISO();
+      const isDef = iso => { const w = new Date(iso + 'T00:00:00').getDay(); return w === 5 || w === 0; };
+      // Resum: els propers 3 dies de pase (els especials, marcats).
+      const next = [];
+      const c = new Date(today + 'T00:00:00');
+      for (let i = 0; i < 60 && next.length < 3; i++) {
+        const iso = localDateStr(c);
+        if (isServiceDay(iso)) next.push(`${iso === today ? 'Avui' : DAY_ABBR[c.getDay()]} ${c.getDate()}/${c.getMonth() + 1}${isDef(iso) ? '' : ' ★'}`);
+        c.setDate(c.getDate() + 1);
+      }
+      const closedSoon = [];
+      const c2 = new Date(today + 'T00:00:00');
+      for (let i = 0; i < 28; i++) {
+        const iso = localDateStr(c2);
+        if (isDef(iso) && !isServiceDay(iso)) closedSoon.push(`${DAY_ABBR[c2.getDay()]} ${c2.getDate()}/${c2.getMonth() + 1}`);
+        c2.setDate(c2.getDate() + 1);
+      }
+      const sum = document.getElementById('days-summary');
+      sum.innerHTML = (next.length ? 'Propers: ' + next.join(' · ') : 'Cap dia obert') +
+        (closedSoon.length ? ` <span class="text-kred">· Tancat: ${closedSoon.join(', ')}</span>` : '');
+
+      // Calendari: 4 setmanes, de dilluns d'aquesta setmana.
+      const start = new Date(today + 'T00:00:00');
+      start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+      const cells = [];
+      for (let i = 0; i < 28; i++) {
+        const d = new Date(start); d.setDate(start.getDate() + i);
+        const iso = localDateStr(d);
+        const past = iso < today;
+        const open = isServiceDay(iso);
+        const special = open !== isDef(iso);
+        const saving = daysSaving.has(iso);
+        let cls = 'border-kline text-kmute';
+        if (open) cls = special ? 'border-kamber bg-kamber/15 text-kfg' : 'border-kgreen/60 bg-kgreen/15 text-kfg';
+        else if (special) cls = 'border-kred/70 bg-kred/10 text-kred';
+        const tag = open ? (special ? 'Especial' : 'Obert') : (special ? 'Tancat' : '–');
+        cells.push(`<button type="button" ${past || saving ? 'disabled' : ''} onclick="toggleServiceDay('${iso}')"
+          class="min-h-[52px] rounded-lg border px-1 py-1.5 flex flex-col items-center justify-center leading-tight transition-colors ${cls} ${past ? 'opacity-30 cursor-default' : 'hover:bg-white/10 active:bg-white/15'} ${iso === today ? 'ring-2 ring-kfg/70' : ''} ${saving ? 'animate-pulse' : ''}"
+          aria-label="${DAY_NAME[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1}: ${open ? 'obert' : 'tancat'}">
+          <span class="text-base font-black tabular-nums">${d.getDate()}</span>
+          <span class="text-[10px] font-bold uppercase">${tag}</span>
+        </button>`);
+      }
+      document.getElementById('days-grid').innerHTML = cells.join('');
+    }
+
+    async function toggleServiceDay(iso) {
+      if (daysSaving.has(iso)) return;
+      const d = new Date(iso + 'T00:00:00');
+      const open = isServiceDay(iso);
+      const label = `${DAY_NAME[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1}`;
+      const msg = open
+        ? `Tancar el ${label}?\n\nLa web deixarà de deixar fer comandes per aquest dia. Les comandes que ja estiguin fetes NO s'anul·len.`
+        : `Obrir el ${label} com a dia de pase?\n\nLa web deixarà fer comandes per aquest dia (franges de 20:00 a 22:30).`;
+      if (!confirm(msg)) return;
+      daysSaving.add(iso);
+      setDaysStatus('Desant…');
+      renderDaysPanel();
+      const { error } = await supabase.rpc('set_service_day', { p_date: iso, p_mode: open ? 'closed' : 'open' });
+      if (window.MicsasDies) await window.MicsasDies.reload();
+      daysSaving.delete(iso);
+      if (error) {
+        console.error('[dies de pase]', error);
+        setDaysStatus("No s'ha pogut desar. Torna-ho a provar.", '#FF6B6B');
+        showToast("No s'ha pogut canviar el dia", true);
+      } else {
+        setDaysStatus(open ? `✓ ${label}: tancat` : `✓ ${label}: obert`, '#34C77B');
+        setTimeout(() => setDaysStatus(''), 4000);
+      }
+      renderDaysPanel();
+      loadDoughs();
+      loadMenuBlocks();
+    }
+    window.toggleServiceDay = toggleServiceDay;
+
+    // Quan arriben (o canvien) les excepcions, es repinta tot el que en depèn.
+    document.addEventListener('micsas:dies-pase', () => {
+      renderDaysPanel();
+      if (_dataFeedStarted) { loadDoughs(); loadMenuBlocks(); }
+    });
 
     // Botó sempre visible: groc "Desar" si hi ha canvis sense desar, verd
     // "Desat ✓" quan el número coincideix amb el de Supabase.

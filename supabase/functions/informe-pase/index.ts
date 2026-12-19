@@ -231,14 +231,17 @@ Deno.serve(async (req) => {
     const report = buildPaseReport(input, summaries);
     const html = renderPaseEmail(report);
 
-    // Diumenge: també el resum setmanal (divendres + diumenge).
+    // Diumenge: també el resum setmanal (divendres + diumenge, i el dissabte
+    // si cuina l'ha obert com a dia especial).
     let weeklyHtml: string | null = null;
     let weeklySubject = "";
     if (weekday(date) === 0) {
       const dayReports = [report];
-      const friday = addDays(date, -2);
-      if (summaries.some((s) => s.date === friday && s.orders > 0)) {
-        dayReports.unshift(buildPaseReport({ ...input, date: friday }, summaries.filter((s) => s.date <= friday)));
+      for (const back of [1, 2]) {
+        const prev = addDays(date, -back);
+        if (summaries.some((s) => s.date === prev && s.orders > 0)) {
+          dayReports.unshift(buildPaseReport({ ...input, date: prev }, summaries.filter((s) => s.date <= prev)));
+        }
       }
       const weekly = buildWeeklyReport(input, summaries, dayReports);
       weeklyHtml = renderWeeklyEmail(weekly);
