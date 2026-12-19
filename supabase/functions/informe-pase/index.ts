@@ -10,7 +10,8 @@ import { invoiceFilename, renderInvoicePdf, toBase64 } from "../_shared/factura-
 // Informe del pase. cocina.html la crida quan el pizzero prem "Tancar pase":
 // calcula els indicadors del dia i envia l'informe complet (plantilla B)
 // al correu de Micsas. Si el pase és de diumenge, envia també el resum
-// setmanal (plantilla C) amb el divendres i el diumenge.
+// setmanal (plantilla C) amb el divendres, el dissabte (si n'hi ha hagut
+// pase) i el diumenge.
 //
 // Només la pot fer servir el personal de cuina (taula staff). Cos:
 //   { deliveryDate?: "YYYY-MM-DD", force?: boolean, preview?: boolean }

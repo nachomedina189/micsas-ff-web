@@ -450,12 +450,13 @@ function paseInsights(r: PaseReport): Insight[] {
 
 // ── Resum setmanal (plantilla C) ────────────────────────────────────────
 export interface WeeklyReport {
-  weekDates: string[];               // pases d'aquesta setmana (dv + dg)
+  weekDates: string[];               // pases d'aquesta setmana (dv + dg, i ds si n'hi ha hagut)
   week: { orders: number; pizzas: number; revenue: number; ticket: number; returningPct: number };
   prevWeek: { orders: number; pizzas: number; revenue: number; ticket: number; returningPct: number } | null;
   trend: DaySummary[];               // últims 8 pases
   friAvg: { pizzas: number; revenue: number } | null;
   sunAvg: { pizzas: number; revenue: number } | null;
+  satAvg: { pizzas: number; revenue: number } | null;   // només si hi ha hagut pase en dissabte
   heat: { label: string; values: Record<string, number> }[];   // mitjana de pizzes per franja (dv / dg)
   ranking: { name: string; week: number; prevWeek: number; total: number }[];
   ops: { onTimePct: number | null; incidents: number; rejections: number; rejectedPizzas: number; leftover: number; doughsSet: boolean };
@@ -469,7 +470,8 @@ function aggregate(days: DaySummary[]) {
 }
 
 // `date` és l'últim pase de la setmana (normalment el diumenge). La setmana
-// és aquest dia i el divendres anterior.
+// són els pases dels 7 dies fins a aquest (divendres, dissabte si cuina l'ha
+// obert, i diumenge).
 export function buildWeeklyReport(input: ReportInput, summaries = daySummaries(input), dayReports: PaseReport[] = []): WeeklyReport {
   const date = input.date;
   const weekStart = addDays(date, -6);
@@ -479,10 +481,12 @@ export function buildWeeklyReport(input: ReportInput, summaries = daySummaries(i
   const trend = withOrders.slice(-8);
   const avgOf = (days: DaySummary[]) => days.length ? { pizzas: sum(days.map((d) => d.pizzas)) / days.length, revenue: sum(days.map((d) => d.revenue)) / days.length } : null;
   const fri = trend.filter((s) => weekday(s.date) === 5), sun = trend.filter((s) => weekday(s.date) === 0);
+  const sat = trend.filter((s) => weekday(s.date) === 6);
   const heatRow = (label: string, days: DaySummary[]) => ({
     label, values: Object.fromEntries(SLOTS.map((sl) => [sl, days.length ? sum(days.map((d) => d.slots[sl] ?? 0)) / days.length : 0])),
   });
-  const heat = [heatRow("Divendres", fri), heatRow("Diumenge", sun)].filter((_, i) => (i === 0 ? fri : sun).length);
+  const heat = ([["Divendres", fri], ["Dissabte", sat], ["Diumenge", sun]] as [string, DaySummary[]][])
+    .filter(([, days]) => days.length).map(([label, days]) => heatRow(label, days));
 
   const names = new Set<string>();
   for (const s of trend) for (const n of Object.keys(s.products)) if (PIZZA_MENU.includes(n)) names.add(n);
@@ -509,7 +513,7 @@ export function buildWeeklyReport(input: ReportInput, summaries = daySummaries(i
     weekDates: weekDays.map((d) => d.date),
     week: aggregate(weekDays),
     prevWeek: prevDays.length ? aggregate(prevDays) : null,
-    trend, friAvg: avgOf(fri), sunAvg: avgOf(sun), heat, ranking, ops, insights: [],
+    trend, friAvg: avgOf(fri), sunAvg: avgOf(sun), satAvg: avgOf(sat), heat, ranking, ops, insights: [],
   };
   report.insights = weeklyInsights(report);
   return report;
@@ -525,11 +529,15 @@ function weeklyInsights(w: WeeklyReport): Insight[] {
       text: `${w.week.pizzas} aquesta setmana, ${w.prevWeek.pizzas} l'anterior.`,
     });
   }
-  if (w.friAvg && w.sunAvg && w.friAvg.pizzas > 0) {
-    const diff = ((w.sunAvg.pizzas - w.friAvg.pizzas) / w.friAvg.pizzas) * 100;
-    if (Math.abs(diff) >= 10) {
-      const best = diff > 0 ? "diumenge" : "divendres";
-      out.push({ level: "info", title: `El ${best} ven un ${Math.abs(Math.round(diff))} % més`, text: `Mitjana: divendres ${round1(w.friAvg.pizzas)} pizzes, diumenge ${round1(w.sunAvg.pizzas)}. Té sentit preparar més masses el ${best}.` });
+  // Quin dia de pase ven més (divendres, dissabte si n'hi ha hagut, diumenge).
+  const avgs = ([["divendres", w.friAvg], ["dissabte", w.satAvg], ["diumenge", w.sunAvg]] as [string, { pizzas: number } | null][])
+    .filter((x): x is [string, { pizzas: number }] => !!x[1]);
+  if (avgs.length >= 2) {
+    const sorted = [...avgs].sort((a, b) => b[1].pizzas - a[1].pizzas);
+    const [best, worst] = [sorted[0], sorted[sorted.length - 1]];
+    const diff = worst[1].pizzas > 0 ? ((best[1].pizzas - worst[1].pizzas) / worst[1].pizzas) * 100 : 0;
+    if (diff >= 10) {
+      out.push({ level: "info", title: `El ${best[0]} ven un ${Math.round(diff)} % més que el ${worst[0]}`, text: `Mitjana: ${avgs.map(([d, a]) => `${d} ${round1(a.pizzas)} pizzes`).join(", ")}. Té sentit preparar més masses el ${best[0]}.` });
     }
   }
   const risers = w.ranking.filter((r) => r.week - r.prevWeek >= 3).sort((a, b) => (b.week - b.prevWeek) - (a.week - a.prevWeek));

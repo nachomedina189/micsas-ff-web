@@ -382,8 +382,12 @@ export function renderPaseEmail(r: PaseReport): string {
 }
 
 // ── Plantilla C: resum setmanal ─────────────────────────────────────────
+// "a", "a i b", "a, b i c"
+function joinCa(xs: string[]): string {
+  return xs.length <= 1 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} i ${xs[xs.length - 1]}`;
+}
 export function weeklyEmailSubject(w: WeeklyReport): string {
-  return `Resum setmanal · ${w.weekDates.map(shortDate).join(" i ")} · ${plural(w.week.pizzas, "pizza", "pizzes")}`;
+  return `Resum setmanal · ${joinCa(w.weekDates.map(shortDate))} · ${plural(w.week.pizzas, "pizza", "pizzes")}`;
 }
 
 export function renderWeeklyEmail(w: WeeklyReport): string {
@@ -399,9 +403,13 @@ export function renderWeeklyEmail(w: WeeklyReport): string {
   const trendBody = `${vbars(w.trend.map((s) => ({ label: `${dayShort(s.date)} ${Number(s.date.slice(8, 10))}/${Number(s.date.slice(5, 7))}`, value: s.pizzas, hi: w.weekDates.includes(s.date) })), 120)}
     <div style="font-family:${FONT};font-size:12px;color:${C.muted};margin-top:10px;"><span style="color:${C.barHi};">■</span> Aquesta setmana &nbsp; <span style="color:${C.bar};">■</span> Setmanes anteriors</div>`;
 
+  const avgTile = (label: string, a: { pizzas: number; revenue: number } | null) =>
+    opTile(`Mitjana ${label}`, a ? `${num(a.pizzas, 1)} pizzes` : "–", a ? `${euro(a.revenue)} per pase` : "Sense dades", "neutral");
+  // El dissabte només surt si hi ha hagut algun pase en dissabte.
   const dayCompare = grid2([
-    opTile("Mitjana divendres", w.friAvg ? `${num(w.friAvg.pizzas, 1)} pizzes` : "–", w.friAvg ? `${euro(w.friAvg.revenue)} per pase` : "Sense dades", "neutral"),
-    opTile("Mitjana diumenge", w.sunAvg ? `${num(w.sunAvg.pizzas, 1)} pizzes` : "–", w.sunAvg ? `${euro(w.sunAvg.revenue)} per pase` : "Sense dades", "neutral"),
+    avgTile("divendres", w.friAvg),
+    ...(w.satAvg ? [avgTile("dissabte", w.satAvg)] : []),
+    avgTile("diumenge", w.sunAvg),
   ]);
 
   // Mapa de calor: com més pizzes de mitjana, més clara la casella.
@@ -445,14 +453,14 @@ export function renderWeeklyEmail(w: WeeklyReport): string {
     `<tr><td style="padding:0 0 4px;">${kpis}</td></tr>`,
     card("Aquesta setmana", "Avisos automàtics", insightsList(w.insights)),
     card("Pizzes per pase", `Últims ${w.trend.length} pases`, trendBody),
-    card("Divendres o diumenge", `Mitjana dels últims ${w.trend.length} pases`, dayCompare),
+    card(w.satAvg ? "Divendres, dissabte o diumenge" : "Divendres o diumenge", `Mitjana dels últims ${w.trend.length} pases`, dayCompare),
     card("Mapa de calor de franges", "Pizzes de mitjana per franja de 15 minuts", heatBody),
     `<tr><td style="padding:0 0 16px;">${table(`<tr>${td("padding:20px 20px 14px;", `<div style="color:${C.text};font-size:15px;font-weight:700;">Rànquing de pizzes</div><div style="color:${C.muted};font-size:12px;margin-top:2px;">Unitats d'aquesta setmana i dels últims ${w.trend.length} pases</div>`)}</tr><tr><td>${rankTable}</td></tr>`, `background:${C.card};border:1px solid ${C.border};border-radius:14px;overflow:hidden;`, `bgcolor="${C.card}"`)}</td></tr>`,
     card("Clients que repeteixen", "% de comandes de clients que ja havien demanat abans", retBody),
     card("Operació de la setmana", "", opsWeek),
   ].join("");
 
-  const range = w.weekDates.length ? `${longDate(w.weekDates[0])}${w.weekDates.length > 1 ? ` i ${longDate(w.weekDates[w.weekDates.length - 1]).toLowerCase()}` : ""}` : "";
+  const range = w.weekDates.length ? joinCa(w.weekDates.map((d, i) => (i === 0 ? longDate(d) : longDate(d).toLowerCase()))) : "";
   return shell({
     preheader: `${plural(k.pizzas, "pizza", "pizzes")} i ${euro(k.revenue)} aquesta setmana.`,
     eyebrow: "Resum setmanal",
