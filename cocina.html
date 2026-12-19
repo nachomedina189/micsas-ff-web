@@ -229,6 +229,7 @@
             <span>Dl</span><span>Dt</span><span>Dc</span><span>Dj</span><span>Div</span><span>Ds</span><span>Diu</span>
           </div>
           <div id="days-grid" class="grid grid-cols-7 gap-1.5"></div>
+          <div id="days-labels" class="space-y-2 empty:hidden"></div>
           <p id="days-status" class="text-xs font-bold h-4 text-kmute" aria-live="polite"></p>
         </div>
       </section>
@@ -1050,6 +1051,58 @@
       el.style.color = color || '';
     }
 
+    function serviceLabel(iso) {
+      return window.MicsasDies && window.MicsasDies.label ? window.MicsasDies.label(iso) : null;
+    }
+
+    // Text del botó "Demana" per als dies especials oberts (p. ex. "Especial
+    // Barça"): la web el posa entre parèntesis. No es repinta mentre s'escriu.
+    function renderDaysLabels() {
+      const box = document.getElementById('days-labels');
+      if (box.contains(document.activeElement)) return;
+      const today = businessDateISO();
+      const isDef = iso => { const w = new Date(iso + 'T00:00:00').getDay(); return w === 5 || w === 0; };
+      const rows = [];
+      const c = new Date(today + 'T00:00:00');
+      for (let i = 0; i < 28; i++) {
+        const iso = localDateStr(c);
+        if (isServiceDay(iso) && !isDef(iso)) rows.push({ iso, d: new Date(c) });
+        c.setDate(c.getDate() + 1);
+      }
+      if (!rows.length) { box.innerHTML = ''; return; }
+      box.innerHTML = `<p class="text-xs font-bold uppercase tracking-widest text-kmute pt-1">Text del botó «Demana» als dies especials</p>` +
+        rows.map(({ iso, d }) => `<div class="flex items-center gap-2">
+          <span class="w-20 shrink-0 text-sm font-bold">${iso === today ? 'Avui' : DAY_ABBR[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1}</span>
+          <input id="days-label-${iso}" type="text" maxlength="40" placeholder="p. ex. Especial Barça" value="${escapeHtml(serviceLabel(iso) || '')}"
+            onkeydown="if(event.key==='Enter'){event.preventDefault();saveServiceLabel('${iso}')}"
+            class="flex-1 min-w-0 h-11 px-3 rounded-lg bg-kbg border border-kline text-sm outline-none focus:border-kamber">
+          <button type="button" onmousedown="event.preventDefault()" onclick="saveServiceLabel('${iso}')" class="h-11 px-4 rounded-lg bg-kcard2 border border-kline text-sm font-bold hover:bg-white/10">Desar</button>
+        </div>`).join('') +
+        `<p class="text-xs text-kmute">A la web: «Demana per a avui <b class="text-kfg">(Especial Barça)</b>». Deixa-ho buit per no posar res.</p>`;
+    }
+
+    async function saveServiceLabel(iso) {
+      const input = document.getElementById('days-label-' + iso);
+      if (!input || daysSaving.has(iso)) return;
+      const label = input.value.trim().slice(0, 40);
+      daysSaving.add(iso);
+      setDaysStatus('Desant…');
+      const { error } = await supabase.rpc('set_service_day', { p_date: iso, p_mode: 'open', p_label: label || null });
+      if (window.MicsasDies) await window.MicsasDies.reload();
+      daysSaving.delete(iso);
+      input.blur();
+      if (error) {
+        console.error('[dies de pase] text', error);
+        setDaysStatus("No s'ha pogut desar el text. Torna-ho a provar.", '#FF6B6B');
+        showToast("No s'ha pogut desar el text", true);
+      } else {
+        setDaysStatus(label ? `✓ Botó: «${label}»` : '✓ Text tret', '#34C77B');
+        setTimeout(() => setDaysStatus(''), 4000);
+      }
+      renderDaysPanel();
+    }
+    window.saveServiceLabel = saveServiceLabel;
+
     function renderDaysPanel() {
       const today = businessDateISO();
       const isDef = iso => { const w = new Date(iso + 'T00:00:00').getDay(); return w === 5 || w === 0; };
@@ -1058,7 +1111,7 @@
       const c = new Date(today + 'T00:00:00');
       for (let i = 0; i < 60 && next.length < 3; i++) {
         const iso = localDateStr(c);
-        if (isServiceDay(iso)) next.push(`${iso === today ? 'Avui' : DAY_ABBR[c.getDay()]} ${c.getDate()}/${c.getMonth() + 1}${isDef(iso) ? '' : ' ★'}`);
+        if (isServiceDay(iso)) next.push(`${iso === today ? 'Avui' : DAY_ABBR[c.getDay()]} ${c.getDate()}/${c.getMonth() + 1}${isDef(iso) ? '' : ' ★'}${serviceLabel(iso) ? ` (${escapeHtml(serviceLabel(iso))})` : ''}`);
         c.setDate(c.getDate() + 1);
       }
       const closedSoon = [];
@@ -1095,6 +1148,7 @@
         </button>`);
       }
       document.getElementById('days-grid').innerHTML = cells.join('');
+      renderDaysLabels();
     }
 
     async function toggleServiceDay(iso) {
@@ -1109,7 +1163,8 @@
       daysSaving.add(iso);
       setDaysStatus('Desant…');
       renderDaysPanel();
-      const { error } = await supabase.rpc('set_service_day', { p_date: iso, p_mode: open ? 'closed' : 'open' });
+      // En obrir, es conserva el text especial que tingués; tancat no en porta.
+      const { error } = await supabase.rpc('set_service_day', { p_date: iso, p_mode: open ? 'closed' : 'open', p_label: open ? null : serviceLabel(iso) });
       if (window.MicsasDies) await window.MicsasDies.reload();
       daysSaving.delete(iso);
       if (error) {
