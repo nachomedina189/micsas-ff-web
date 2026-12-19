@@ -1883,7 +1883,9 @@
       if (title) title.textContent = cartOnlyPan() ? 'Quan vols rebre el panettone?' : 'Quan vols rebre la pizza?';
     }
 
+    let _checkoutOpened = false;
     function openCheckout() {
+      _checkoutOpened = true;
       closeCartDrawer();
       // Sync total display before opening
       document.getElementById('cf-subtotal-display').textContent = fmtComma(subtotal());
@@ -3066,6 +3068,11 @@
     }
 
     refreshMenuAvailability(initialMenuDate());
+    // Si els dies de pase arriben després (p. ex. un dissabte obert per cuina),
+    // la carta passa a mirar el dia bo mentre encara no s'ha obert el checkout.
+    document.addEventListener('micsas:dies-pase', () => {
+      if (!_checkoutOpened && initialMenuDate() !== _menuOffDate) refreshMenuAvailability(initialMenuDate());
+    });
     setInterval(() => refreshMenuAvailability(), 30000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshMenuAvailability(); });
 
