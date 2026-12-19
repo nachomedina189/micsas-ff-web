@@ -3,6 +3,8 @@
 //  · Dv/Dg de 20:00 a 22:15   → "Demana ja!"
 //  · Tancat o esgotat avui    → "Reserva per <proper dia de pase>"
 // Els dies de pase els diu dies-pase.js (divendres/diumenge + els que obri cuina).
+// Si el dia té text especial (cuina l'escriu, p. ex. "Especial Barça") surt
+// entre parèntesis: "Demana per a avui (Especial Barça) →".
 // L'estat de pizzes el dona pizza-counter.js (event "micsas:pizza-status").
 (function () {
   var TXT = {
@@ -18,15 +20,20 @@
     for (var i = 0; i < 60 && !isService(d); i++) d.setDate(d.getDate() + 1);
     return d;
   }
-  function label() {
+  function special(d) { var t = window.MicsasDies && window.MicsasDies.label ? window.MicsasDies.label(d) : null; return t ? ' (' + t + ')' : ''; }
+  // short: botons de la barra de dalt (no hi cap el text especial).
+  function withSpecial(text, d, short) { var s = short ? '' : special(d); return s ? text.replace(/ →$/, s + ' →') : text; }
+  function label(short) {
     var lang = (localStorage.getItem('micsas_lang') || document.documentElement.lang || 'ca') === 'es' ? 'es' : 'ca';
     var T = TXT[lang], now = new Date(), min = now.getHours() * 60 + now.getMinutes();
-    if (isService(now) && min < CUTOFF && soldOutDate !== iso(now)) return min >= OPEN ? T.now : T.today;
-    return T.reserve.replace('{d}', T.days[nextServiceAfterToday().getDay()]);
+    if (isService(now) && min < CUTOFF && soldOutDate !== iso(now)) return withSpecial(min >= OPEN ? T.now : T.today, now, short);
+    var next = nextServiceAfterToday();
+    return withSpecial(T.reserve.replace('{d}', T.days[next.getDay()]), next, short);
   }
   function paint() {
-    var text = label();
+    var full = label(false), short = label(true);
     document.querySelectorAll('[data-i18n="demana"]').forEach(function (el) {
+      var text = el.closest('nav') ? short : full;
       var arrow = el.querySelector('.arrow');
       if (arrow) {   // conserva la fletxa animada
         el.firstChild.nodeType === 3 ? (el.firstChild.nodeValue = text.replace(/ →$/, ' ')) : el.insertBefore(document.createTextNode(text.replace(/ →$/, ' ')), arrow);

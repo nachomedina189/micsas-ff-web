@@ -10,6 +10,8 @@
                                                excepcions fa servir la regla
                                                per defecte)
      .nextFrom(data, incloentAquell)  → Date   proper dia de servei
+     .label(data)                     → string|null  text especial del dia
+                                               (p. ex. "Especial Barça")
      .ready                           → Promise (es resol encara que falli)
      .reload()                        → Promise
    Quan arriben (o canvien) les excepcions es dispara l'event
@@ -21,6 +23,7 @@
   // Ha de coincidir amb is_default_service_day (Supabase). 0 = diumenge.
   var DEFAULT_DAYS = [5, 0];
   var overrides = {};   // 'AAAA-MM-DD' → true (obert) / false (tancat)
+  var labels = {};      // 'AAAA-MM-DD' → text especial (només dies oberts)
 
   function iso(d) {
     if (typeof d === 'string') return d.slice(0, 10);
@@ -51,10 +54,15 @@
       body: JSON.stringify({ p_from: iso(from) })
     }).then(function (r) { return r.ok ? r.json() : null; }).then(function (rows) {
       if (!Array.isArray(rows)) return;
-      var next = {};
-      rows.forEach(function (r) { next[String(r.day).slice(0, 10)] = !!r.open; });
-      var changed = JSON.stringify(next) !== JSON.stringify(overrides);
+      var next = {}, nextLabels = {};
+      rows.forEach(function (r) {
+        var k = String(r.day).slice(0, 10);
+        next[k] = !!r.open;
+        if (r.open && r.label) nextLabels[k] = String(r.label);
+      });
+      var changed = JSON.stringify([next, nextLabels]) !== JSON.stringify([overrides, labels]);
       overrides = next;
+      labels = nextLabels;
       api.loaded = true;
       if (changed || !api._fired) {
         api._fired = true;
@@ -69,7 +77,9 @@
     isService: isService,
     isDefault: isDefault,
     nextFrom: nextFrom,
+    label: function (d) { var k = iso(d); return isService(d) && labels[k] ? labels[k] : null; },
     overrides: function () { return Object.assign({}, overrides); },
+    labels: function () { return Object.assign({}, labels); },
     reload: function () { return load(); }
   };
   api.ready = load();
